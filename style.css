@@ -150,16 +150,9 @@ body {
 .top-header h1 {
     font-family: var(--brand-font); font-size: 2.3rem; font-weight: 700; color: var(--text-dark);
     display: flex; justify-content: center; align-items: center; gap: 10px;
-    padding: 0 140px;
+    padding: 0 110px;
 }
-.top-header p { padding: 0 140px; }
-
-.theme-variant-select {
-    padding: 0 10px; height: 42px; font-size: 0.78rem; font-weight: 600;
-    background-color: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--radius-md); color: var(--text-dark); cursor: pointer;
-    max-width: 118px;
-}
+.top-header p { padding: 0 110px; }
 
 .text-primary { color: var(--primary); }
 .text-success { color: var(--success); }
@@ -315,9 +308,8 @@ input.input-error:focus, select.input-error:focus {
    }
    .top-header h1 { font-size: 1.5rem; padding: 0 8px; }
    .top-header p { padding: 0 8px; }
-   #btn-theme-toggle { padding: 8px !important; }
-   #btn-theme-toggle i { font-size: 1rem; }
-   .theme-variant-select { max-width: none; }
+   #btn-theme-toggle, #btn-theme-variant { padding: 8px !important; }
+   #btn-theme-toggle i, #btn-theme-variant i { font-size: 1rem; }
 }
 
 #toast-container {

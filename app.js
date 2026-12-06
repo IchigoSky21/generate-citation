@@ -53,7 +53,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const themeToggleBtn   = document.getElementById('btn-theme-toggle');
     const themeIcon        = themeToggleBtn ? themeToggleBtn.querySelector('i') : null;
     const metaThemeColor   = document.getElementById('meta-theme-color');
-    const themeVariantSel  = document.getElementById('select-theme-variant');
+    const themeVariantBtn  = document.getElementById('btn-theme-variant');
+    const themeVariantIcon = themeVariantBtn ? themeVariantBtn.querySelector('i') : null;
+
+    // Ikon menunjukkan tema yang akan dipilih bila diklik (sama seperti bulan/matahari).
+    const VARIANT_INFO = {
+        default: { name: 'Jurnal Ilmiah', nextIcon: 'bx bxs-tree',         nextLabel: 'Ganti ke tema Hutan Kertas' },
+        forest:  { name: 'Hutan Kertas',  nextIcon: 'bx bx-book-bookmark', nextLabel: 'Ganti ke tema Jurnal Ilmiah' },
+    };
 
     // Warna meta theme-color (status bar PWA) per kombinasi varian x mode.
     const THEME_COLORS = {
@@ -83,7 +90,12 @@ document.addEventListener('DOMContentLoaded', () => {
             document.documentElement.setAttribute('data-variant', variant);
         }
         localStorage.setItem('app_theme_variant', variant);
-        if (themeVariantSel) themeVariantSel.value = variant;
+        const info = VARIANT_INFO[variant] || VARIANT_INFO.default;
+        if (themeVariantIcon) themeVariantIcon.className = info.nextIcon;
+        if (themeVariantBtn) {
+            themeVariantBtn.title = info.nextLabel;
+            themeVariantBtn.setAttribute('aria-label', info.nextLabel);
+        }
         applyMetaThemeColor();
     }
 
@@ -99,8 +111,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    if (themeVariantSel) {
-        themeVariantSel.addEventListener('change', () => setThemeVariant(themeVariantSel.value));
+    if (themeVariantBtn) {
+        themeVariantBtn.addEventListener('click', () => {
+            const current = document.documentElement.getAttribute('data-variant') || 'default';
+            const next = current === 'default' ? 'forest' : 'default';
+            setThemeVariant(next);
+            toast(`Tema: ${VARIANT_INFO[next].name}`, 'info', 1800);
+        });
     }
 
     /* ====================================================
@@ -924,7 +941,12 @@ document.addEventListener('DOMContentLoaded', () => {
         // Nomor IEEE mengikuti urutan tampil dari yang terlama ke terbaru,
         // konsisten dengan counter yang terus bertambah saat sitasi baru dibuat.
         [...citationHistory].reverse().forEach(item => {
-            if (item.type === 'IEEE') { n++; item.ieeeNum = n; }
+            if (item.type === 'IEEE') {
+                n++;
+                item.ieeeNum = n;
+                // Bangun ulang teks agar nomor [n] di dalam sitasi ikut berubah
+                if (item.rawData) item.text = buildIEEE(item.rawData, n, item.sourceType);
+            }
         });
         ieeeCounter = n;
         localStorage.setItem('ieee_counter', String(ieeeCounter));
