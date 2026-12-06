@@ -59,10 +59,16 @@
 
     <div class="app-container">
         <header class="top-header" style="position: relative;">
-            <button id="btn-theme-toggle" class="btn icon-btn" style="position: absolute; right: 0; top: 0; border-radius: 50%; padding: 12px;" title="Ganti Tema">
-                <i class='bx bx-moon'></i>
-            </button>
-            
+            <div style="position: absolute; right: 0; top: 0; display: flex; gap: 6px;">
+                <select id="select-theme-variant" class="theme-variant-select" title="Pilih skema warna tema" aria-label="Pilih skema warna tema">
+                    <option value="default">Jurnal Ilmiah</option>
+                    <option value="forest">Hutan Kertas</option>
+                </select>
+                <button id="btn-theme-toggle" class="btn icon-btn" style="border-radius: 50%; padding: 12px;" title="Ganti Mode Terang/Gelap">
+                    <i class='bx bx-moon'></i>
+                </button>
+            </div>
+
             <h1><i class='bx bxs-quote-alt-left' style="color: var(--header-icon);"></i> Generator Sitasi</h1>
             <p class="text-muted">Susun referensi standar IEEE atau APA secara otomatis untuk keperluan akademis Anda.</p>
         </header>
@@ -73,8 +79,29 @@
                     <h2><i class='bx bx-edit-alt'></i> Detail Sumber Referensi</h2>
                 </div>
                 
+                <div class="form-group" style="margin-bottom: 24px;">
+                    <label><i class='bx bx-list-ul'></i> Langkah 1 — Pilih Tipe Sumber</label>
+                    <div class="source-selector">
+                        <button type="button" class="source-btn active" data-type="journal"><i class='bx bx-news'></i> Jurnal</button>
+                        <button type="button" class="source-btn" data-type="book"><i class='bx bx-book'></i> Buku</button>
+                        <button type="button" class="source-btn" data-type="conference"><i class='bx bx-microphone'></i> Konferensi</button>
+                        <button type="button" class="source-btn" data-type="website"><i class='bx bx-globe'></i> Website</button>
+                        <button type="button" class="source-btn" data-type="thesis"><i class='bx bx-file'></i> Skripsi/Tesis</button>
+                    </div>
+                </div>
+
                 <div class="form-group" style="margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border);">
-                    <label for="input-doi-quick"><i class='bx bx-link'></i> Auto-Fill via DOI</label>
+                    <label style="margin-bottom: 10px;"><i class='bx bx-bolt-circle'></i> Langkah 2 — Isi Otomatis <span class="text-muted" style="font-weight:400;text-transform:none;font-size:0.8rem;">(opsional, lewati jika ingin isi manual)</span></label>
+
+                    <label for="input-title-search" style="font-size:0.8rem;">Cari via Judul / Kata Kunci</label>
+                    <div class="search-group" style="display: flex; gap: 12px; position: relative;">
+                        <input type="text" id="input-title-search" placeholder="Contoh: pothole detection using classical machine learning" style="flex: 1;" autocomplete="off">
+                        <button type="button" id="btn-title-search" class="btn btn-secondary"><i class='bx bx-search-alt'></i> Cari</button>
+                    </div>
+                    <p id="search-source-hint" class="text-muted" style="margin-top:6px;margin-bottom:14px;font-size:0.8rem;">Mencari via CrossRef (jurnal/artikel).</p>
+                    <div id="search-results" class="search-results hidden" role="listbox" aria-label="Hasil pencarian sitasi" style="position:relative;"></div>
+
+                    <label for="input-doi-quick" style="font-size:0.8rem;">Atau via DOI</label>
                     <div class="doi-group" style="display: flex; gap: 12px;">
                         <input type="text" id="input-doi-quick" placeholder="Contoh: 10.1109/TITS.2024..." style="flex: 1;">
                         <button type="button" id="btn-doi-fetch" class="btn btn-secondary"><i class='bx bx-bolt-circle'></i> Auto-Fill</button>
@@ -86,26 +113,9 @@
                     <input type="file" id="input-pdf-doi" accept="application/pdf,.pdf" class="hidden" aria-hidden="true">
                 </div>
 
-                <div class="form-group" style="margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); position: relative;">
-                    <label for="input-title-search"><i class='bx bx-search'></i> Cari Otomatis via Judul / Kata Kunci</label>
-                    <div class="search-group" style="display: flex; gap: 12px;">
-                        <input type="text" id="input-title-search" placeholder="Contoh: pothole detection using classical machine learning" style="flex: 1;" autocomplete="off">
-                        <button type="button" id="btn-title-search" class="btn btn-secondary"><i class='bx bx-search-alt'></i> Cari</button>
-                    </div>
-                    <p id="search-source-hint" class="text-muted" style="margin-top:6px;font-size:0.8rem;">Mencari via CrossRef (jurnal/artikel).</p>
-                    <div id="search-results" class="search-results hidden" role="listbox" aria-label="Hasil pencarian sitasi"></div>
-                </div>
-
                 <form id="citation-form">
-                    <div class="form-group" style="margin-bottom: 24px;">
-                        <label>Tipe Sumber</label>
-                        <div class="source-selector">
-                            <button type="button" class="source-btn active" data-type="journal"><i class='bx bx-news'></i> Jurnal</button>
-                            <button type="button" class="source-btn" data-type="book"><i class='bx bx-book'></i> Buku</button>
-                            <button type="button" class="source-btn" data-type="conference"><i class='bx bx-microphone'></i> Konferensi</button>
-                            <button type="button" class="source-btn" data-type="website"><i class='bx bx-globe'></i> Website</button>
-                            <button type="button" class="source-btn" data-type="thesis"><i class='bx bx-file'></i> Skripsi/Tesis</button>
-                        </div>
+                    <div class="form-group">
+                        <label style="margin-bottom:10px;"><i class='bx bx-edit-alt'></i> Langkah 3 — Lengkapi Detail</label>
                     </div>
 
                     <div class="form-group">
@@ -200,6 +210,7 @@
                 <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
                     <h2><i class='bx bx-history text-primary'></i> Riwayat Daftar Pustaka <span id="history-count" style="color: var(--text-muted);"></span></h2>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button id="btn-copy-all" class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;"><i class='bx bx-copy-alt'></i> Salin Semua</button>
                         <button id="btn-import-bibtex" class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;"><i class='bx bx-import'></i> Import .bib</button>
                         <button id="btn-export-bundle" class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;"><i class='bx bx-package'></i> Export Bundle</button>
                         <button id="btn-import-bundle" class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;"><i class='bx bx-upload'></i> Import Bundle</button>
@@ -210,6 +221,10 @@
                     <input type="file" id="input-import-bibtex" accept=".bib,.bibtex,text/plain" class="hidden" aria-hidden="true">
                     <input type="file" id="input-import-bundle" accept=".json,application/json" class="hidden" aria-hidden="true">
                 </div>
+                <div class="form-group" style="margin-bottom: 14px;">
+                    <input type="text" id="input-history-search" placeholder="Cari di riwayat (judul, penulis, tahun)..." autocomplete="off">
+                </div>
+                <p id="history-search-empty" class="text-muted hidden" style="text-align:center;padding:12px;">Tidak ada sitasi yang cocok dengan pencarian.</p>
                 <div id="history-list" class="history-container"></div>
             </div>
 

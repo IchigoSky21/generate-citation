@@ -84,6 +84,52 @@
     --btn-danger-hover: #B86A6A;
 }
 
+/* 3. VARIAN TEMA: "Hutan Kertas" — hijau zaitun hangat, nuansa kertas/perpustakaan */
+[data-variant="forest"] {
+    --bg-main: #F3F1E8;
+    --surface: #FDFCF7;
+    --text-dark: #22281F;
+    --text-muted: #5E6355;
+    --primary: #3F5B3A;
+    --primary-hover: #2F452B;
+    --secondary: #E7E4D5;
+    --secondary-hover: #DCD8C6;
+    --success: #3F5B3A;
+    --border: #D6D1BE;
+
+    --color-success: #3F5B3A;
+    --color-error: #9B3B3B;
+    --color-warn: #8A5B23;
+    --color-info: #3F5B3A;
+    --bg-error-light: rgba(155, 59, 59, 0.08);
+    --bg-warn-light: rgba(138, 91, 35, 0.10);
+
+    --btn-danger-bg: #9B3B3B;
+    --btn-danger-hover: #7A2E2E;
+}
+[data-variant="forest"][data-theme="dark"] {
+    --bg-main: #181C15;
+    --surface: #212619;
+    --text-dark: #E7E6DD;
+    --text-muted: #9BA091;
+    --primary: #9AB88E;
+    --primary-hover: #AFC9A5;
+    --secondary: #2B3123;
+    --secondary-hover: #343B2B;
+    --success: #9AB88E;
+    --border: #363D2C;
+
+    --color-success: #9AB88E;
+    --color-error: #D08080;
+    --color-warn: #D1A55F;
+    --color-info: #9AB88E;
+    --bg-error-light: rgba(208, 128, 128, 0.14);
+    --bg-warn-light: rgba(209, 165, 95, 0.14);
+
+    --btn-danger-bg: #D08080;
+    --btn-danger-hover: #B86A6A;
+}
+
 * {
     margin: 0; padding: 0; box-sizing: border-box;
     font-family: var(--main-font); 
@@ -104,9 +150,16 @@ body {
 .top-header h1 {
     font-family: var(--brand-font); font-size: 2.3rem; font-weight: 700; color: var(--text-dark);
     display: flex; justify-content: center; align-items: center; gap: 10px;
-    padding: 0 56px;
+    padding: 0 140px;
 }
-.top-header p { padding: 0 56px; }
+.top-header p { padding: 0 140px; }
+
+.theme-variant-select {
+    padding: 0 10px; height: 42px; font-size: 0.78rem; font-weight: 600;
+    background-color: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-md); color: var(--text-dark); cursor: pointer;
+    max-width: 118px;
+}
 
 .text-primary { color: var(--primary); }
 .text-success { color: var(--success); }
@@ -150,6 +203,20 @@ input:focus, select:focus {
     border-color: var(--success);
     box-shadow: 0 0 0 2px rgba(212, 134, 58, 0.15);
 }
+
+input.input-error, select.input-error {
+    border-color: var(--color-error);
+}
+input.input-error:focus, select.input-error:focus {
+    box-shadow: 0 0 0 2px var(--bg-error-light);
+}
+.field-error-msg {
+    display: none;
+    color: var(--color-error);
+    font-size: 0.78rem;
+    margin-top: 5px;
+}
+.field-error-msg.visible { display: block; }
 
 .source-selector { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; width: 100%; }
 .source-btn {
@@ -210,9 +277,17 @@ input:focus, select:focus {
 .history-item {
     background: var(--surface); padding: 16px; border-radius: var(--radius-md);
     margin-bottom: 12px; border: 1px solid var(--border);
-    display: flex; justify-content: space-between; align-items: center; gap: 16px;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
     background-image: var(--history-bg);
+    transition: opacity 0.15s ease, border-color 0.15s ease;
 }
+.history-item.dragging { opacity: 0.4; }
+.history-item.drag-over { border-color: var(--primary); border-style: dashed; }
+.history-drag-handle {
+    cursor: grab; color: var(--text-muted); font-size: 1.2rem; flex-shrink: 0;
+    touch-action: none;
+}
+.history-drag-handle:active { cursor: grabbing; }
 
 .history-text { font-size: 1rem; line-height: 1.8; color: var(--text-dark); font-family: var(--content-font); overflow-wrap: break-word; word-break: break-word; }
 .history-badge {
@@ -233,10 +308,16 @@ input:focus, select:focus {
    .search-group { flex-direction: column; }
    body { padding: 20px 12px; }
    .card { padding: 20px; }
-   .top-header h1 { font-size: 1.5rem; padding: 0 44px; }
+   .top-header { position: static !important; }
+   .top-header > div:first-child {
+       position: static !important; display: flex; justify-content: center;
+       margin-bottom: 12px;
+   }
+   .top-header h1 { font-size: 1.5rem; padding: 0 8px; }
    .top-header p { padding: 0 8px; }
    #btn-theme-toggle { padding: 8px !important; }
    #btn-theme-toggle i { font-size: 1rem; }
+   .theme-variant-select { max-width: none; }
 }
 
 #toast-container {

@@ -12,6 +12,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnExportBibtex = document.getElementById('btn-export-bibtex');
     const btnExportTxt    = document.getElementById('btn-export-txt');
     const btnClearHistory = document.getElementById('btn-clear-history');
+    const btnCopyAll       = document.getElementById('btn-copy-all');
+    const historySearchInput = document.getElementById('input-history-search');
+    const historySearchEmpty = document.getElementById('history-search-empty');
     const sourceBtns      = document.querySelectorAll('.source-btn');
     const sourceLabelEl   = document.getElementById('source-label');
     const sourceInput     = document.getElementById('input-source');
@@ -47,26 +50,46 @@ document.addEventListener('DOMContentLoaded', () => {
     /* ====================================================
        DARK/LIGHT THEME TOGGLE
     ==================================================== */
-    const themeToggleBtn = document.getElementById('btn-theme-toggle');
-    const themeIcon      = themeToggleBtn ? themeToggleBtn.querySelector('i') : null;
-    const metaThemeColor = document.getElementById('meta-theme-color');
+    const themeToggleBtn   = document.getElementById('btn-theme-toggle');
+    const themeIcon        = themeToggleBtn ? themeToggleBtn.querySelector('i') : null;
+    const metaThemeColor   = document.getElementById('meta-theme-color');
+    const themeVariantSel  = document.getElementById('select-theme-variant');
+
+    // Warna meta theme-color (status bar PWA) per kombinasi varian x mode.
+    const THEME_COLORS = {
+        default: { light: '#1F3A5F', dark: '#10131A' },
+        forest:  { light: '#F3F1E8', dark: '#181C15' },
+    };
+
+    function applyMetaThemeColor() {
+        if (!metaThemeColor) return;
+        const variant = document.documentElement.getAttribute('data-variant') || 'default';
+        const mode    = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+        const colors  = THEME_COLORS[variant] || THEME_COLORS.default;
+        metaThemeColor.setAttribute('content', colors[mode]);
+    }
 
     function setTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         localStorage.setItem('app_theme', theme);
-        
-        if (themeIcon) {
-            if (theme === 'dark') {
-                themeIcon.className = 'bx bx-sun';
-                if(metaThemeColor) metaThemeColor.setAttribute('content', '#10131A');
-            } else {
-                themeIcon.className = 'bx bx-moon';
-                if(metaThemeColor) metaThemeColor.setAttribute('content', '#1F3A5F');
-            }
-        }
+        if (themeIcon) themeIcon.className = theme === 'dark' ? 'bx bx-sun' : 'bx bx-moon';
+        applyMetaThemeColor();
     }
 
-    const savedTheme = localStorage.getItem('app_theme') || 'light';
+    function setThemeVariant(variant) {
+        if (variant === 'default') {
+            document.documentElement.removeAttribute('data-variant');
+        } else {
+            document.documentElement.setAttribute('data-variant', variant);
+        }
+        localStorage.setItem('app_theme_variant', variant);
+        if (themeVariantSel) themeVariantSel.value = variant;
+        applyMetaThemeColor();
+    }
+
+    const savedTheme   = localStorage.getItem('app_theme') || 'light';
+    const savedVariant = localStorage.getItem('app_theme_variant') || 'default';
+    setThemeVariant(savedVariant);
     setTheme(savedTheme);
 
     if (themeToggleBtn) {
@@ -76,12 +99,18 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    if (themeVariantSel) {
+        themeVariantSel.addEventListener('change', () => setThemeVariant(themeVariantSel.value));
+    }
+
     /* ====================================================
        STATE VARIABLES
     ==================================================== */
     let currentSourceType = 'journal';
     let citationHistory   = JSON.parse(localStorage.getItem('citation_history')) || [];
     let ieeeCounter       = parseInt(localStorage.getItem('ieee_counter') || '0');
+    let historyFilterText = '';
+    let dragSrcIdx         = null;
 
     /* ====================================================
        TOAST NOTIFICATION SYSTEM
@@ -292,14 +321,74 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
+    /* ====================================================
+       VALIDASI INLINE (highlight field + pesan di bawahnya)
+    ==================================================== */
+    function fieldErrorEl(inputEl) {
+        let msg = inputEl.parentElement.querySelector('.field-error-msg');
+        if (!msg) {
+            msg = document.createElement('div');
+            msg.className = 'field-error-msg';
+            inputEl.insertAdjacentElement('afterend', msg);
+        }
+        return msg;
+    }
+
+    function setFieldError(id, message) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.add('input-error');
+        const msg = fieldErrorEl(el);
+        msg.textContent = message;
+        msg.classList.add('visible');
+    }
+
+    function clearFieldError(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove('input-error');
+        const msg = el.parentElement.querySelector('.field-error-msg');
+        if (msg) msg.classList.remove('visible');
+    }
+
+    function clearAllFieldErrors() {
+        ['input-author', 'input-title', 'input-year', 'input-source', 'input-web-url'].forEach(clearFieldError);
+    }
+
+    document.querySelectorAll('#citation-form input, #citation-form select').forEach(el => {
+        el.addEventListener('input', () => clearFieldError(el.id));
+    });
+
     function validate(raw) {
-        if (!raw.author) { toast('Kolom Penulis wajib diisi!', 'error'); return false; }
-        if (!raw.title) { toast('Kolom Judul wajib diisi!', 'error'); return false; }
-        if (!raw.year) { toast('Kolom Tahun wajib diisi!', 'error'); return false; }
-        const y = parseInt(raw.year);
-        if (isNaN(y) || y < 1900 || y > 2099) { toast('Tahun tidak valid!', 'error', 4000, 'Masukkan tahun antara 1900–2099.'); return false; }
-        if (!raw.source && currentSourceType !== 'website') { toast(`Kolom "${sourceConfig[currentSourceType].label}" wajib diisi!`, 'error'); return false; }
-        if (currentSourceType === 'website' && !raw.webUrl) { toast('URL wajib diisi untuk sumber jenis Website!', 'error'); return false; }
+        clearAllFieldErrors();
+        let firstInvalidId = null;
+        const fail = (id, message) => {
+            setFieldError(id, message);
+            if (!firstInvalidId) firstInvalidId = id;
+        };
+
+        if (!raw.author) fail('input-author', 'Kolom Penulis wajib diisi.');
+        if (!raw.title) fail('input-title', 'Kolom Judul wajib diisi.');
+        if (!raw.year) {
+            fail('input-year', 'Kolom Tahun wajib diisi.');
+        } else {
+            const y = parseInt(raw.year);
+            if (isNaN(y) || y < 1900 || y > 2099) fail('input-year', 'Tahun harus antara 1900–2099.');
+        }
+        if (!raw.source && currentSourceType !== 'website') {
+            fail('input-source', `Kolom "${sourceConfig[currentSourceType].label}" wajib diisi.`);
+        }
+        if (currentSourceType === 'website' && !raw.webUrl) {
+            fail('input-web-url', 'URL wajib diisi untuk sumber jenis Website.');
+        }
+
+        if (firstInvalidId) {
+            toast('Periksa kembali isian form', 'error', 4000, 'Ada kolom wajib yang belum lengkap atau tidak valid.');
+            const el = document.getElementById(firstInvalidId);
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.focus();
+            return false;
+        }
         return true;
     }
 
@@ -434,6 +523,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         currentSourceType = 'journal';
         updateFormFields();
+        clearAllFieldErrors();
         resultCard.classList.add('hidden');
         btnIEEE.classList.remove('active-format');
         btnAPA.classList.remove('active-format');
@@ -770,19 +860,42 @@ document.addEventListener('DOMContentLoaded', () => {
         updateHistoryCount();
     }
 
+    function matchesHistoryFilter(item, needle) {
+        if (!needle) return true;
+        const haystack = [
+            item.text,
+            item.rawData?.author,
+            item.rawData?.title,
+            item.rawData?.year,
+        ].filter(Boolean).join(' ').toLowerCase();
+        return haystack.includes(needle);
+    }
+
     function renderHistory() {
         historyList.innerHTML = '';
         if (!citationHistory.length) {
             historyList.innerHTML = '<p class="text-muted" style="text-align:center;padding:20px;">Belum ada riwayat sitasi.</p>';
+            if (historySearchEmpty) historySearchEmpty.classList.add('hidden');
             return;
         }
-        const rows = citationHistory.map((item, idx) => {
+
+        const needle = historyFilterText.trim().toLowerCase();
+        const visibleEntries = citationHistory
+            .map((item, idx) => ({ item, idx }))
+            .filter(({ item }) => matchesHistoryFilter(item, needle));
+
+        if (historySearchEmpty) historySearchEmpty.classList.toggle('hidden', visibleEntries.length > 0 || !needle);
+
+        if (!visibleEntries.length) return;
+
+        const rows = visibleEntries.map(({ item, idx }) => {
             const isIEEE   = item.type === 'IEEE';
             const badgeColor = isIEEE ? 'var(--color-info)' : 'var(--color-success)';
             const numLabel = isIEEE && item.ieeeNum
                 ? `<span style="color:var(--color-success);font-size:0.9rem;font-weight:700;">[${escapeHtml(item.ieeeNum)}]</span>` : '';
             return `
-                <div class="history-item">
+                <div class="history-item" draggable="true" data-idx="${idx}">
+                    <i class='bx bx-grid-vertical history-drag-handle' title="Seret untuk mengubah urutan" aria-hidden="true"></i>
                     <div style="flex:1;min-width:0;">
                         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
                             <span class="history-badge" style="color:${badgeColor};border-color:${badgeColor};">${escapeHtml(item.type)}</span>
@@ -798,6 +911,81 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>`;
         });
         historyList.innerHTML = rows.join('');
+        attachHistoryDragEvents();
+    }
+
+    /* ====================================================
+       DRAG-REORDER RIWAYAT
+       Menukar posisi item di citationHistory, lalu menomori
+       ulang nomor IEEE sesuai urutan baru.
+    ==================================================== */
+    function renumberIeee() {
+        let n = 0;
+        // Nomor IEEE mengikuti urutan tampil dari yang terlama ke terbaru,
+        // konsisten dengan counter yang terus bertambah saat sitasi baru dibuat.
+        [...citationHistory].reverse().forEach(item => {
+            if (item.type === 'IEEE') { n++; item.ieeeNum = n; }
+        });
+        ieeeCounter = n;
+        localStorage.setItem('ieee_counter', String(ieeeCounter));
+    }
+
+    function attachHistoryDragEvents() {
+        const items = historyList.querySelectorAll('.history-item');
+        items.forEach(el => {
+            el.addEventListener('dragstart', e => {
+                dragSrcIdx = Number(el.dataset.idx);
+                el.classList.add('dragging');
+                e.dataTransfer.effectAllowed = 'move';
+            });
+            el.addEventListener('dragend', () => {
+                el.classList.remove('dragging');
+                historyList.querySelectorAll('.history-item').forEach(x => x.classList.remove('drag-over'));
+            });
+            el.addEventListener('dragover', e => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                el.classList.add('drag-over');
+            });
+            el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+            el.addEventListener('drop', e => {
+                e.preventDefault();
+                el.classList.remove('drag-over');
+                const targetIdx = Number(el.dataset.idx);
+                if (dragSrcIdx === null || targetIdx === dragSrcIdx) return;
+                const [moved] = citationHistory.splice(dragSrcIdx, 1);
+                citationHistory.splice(targetIdx, 0, moved);
+                renumberIeee();
+                localStorage.setItem('citation_history', JSON.stringify(citationHistory));
+                dragSrcIdx = null;
+                renderHistory();
+                toast('Urutan riwayat diperbarui', 'info', 2000);
+            });
+        });
+    }
+
+    if (historySearchInput) {
+        historySearchInput.addEventListener('input', () => {
+            historyFilterText = historySearchInput.value;
+            renderHistory();
+        });
+    }
+
+    if (btnCopyAll) {
+        btnCopyAll.addEventListener('click', () => {
+            if (!citationHistory.length) {
+                toast('Tidak ada sitasi untuk disalin!', 'warning', 3000, 'Generate minimal satu sitasi terlebih dahulu.');
+                return;
+            }
+            const ieee = [...citationHistory].filter(i => i.type === 'IEEE').sort((a, b) => (a.ieeeNum || 0) - (b.ieeeNum || 0));
+            const apa  = citationHistory.filter(i => i.type === 'APA');
+            const parts = [];
+            if (ieee.length) parts.push(ieee.map(i => i.text).join('\n\n'));
+            if (apa.length)  parts.push(apa.map(i => i.text).join('\n\n'));
+            navigator.clipboard.writeText(parts.join('\n\n'))
+                .then(() => toast('Semua sitasi disalin!', 'success', 3000, `${citationHistory.length} entri disalin ke clipboard.`))
+                .catch(() => toast('Gagal menyalin', 'error', 3000, 'Browser menolak akses clipboard.'));
+        });
     }
 
     function getSourceTypeLabel(type) {
