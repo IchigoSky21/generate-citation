@@ -281,6 +281,17 @@ input.input-error:focus, select.input-error:focus {
     touch-action: none;
 }
 .history-drag-handle:active { cursor: grabbing; }
+.history-actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.icon-btn:focus-visible, .source-btn:focus-visible, .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Layar sentuh: seret-lepas tidak tersedia, tombol naik/turun menggantikannya; target sentuh minimal 44px */
+@media (pointer: coarse) {
+   .history-drag-handle { display: none; }
+   .source-btn { min-height: 44px; }
+   .history-tools .btn { min-height: 44px; }
+   .icon-btn { min-width: 44px; min-height: 44px; }
+}
 
 .history-text { font-size: 1rem; line-height: 1.8; color: var(--text-dark); font-family: var(--content-font); overflow-wrap: break-word; word-break: break-word; }
 .history-badge {
@@ -310,6 +321,14 @@ input.input-error:focus, select.input-error:focus {
    .top-header p { padding: 0 8px; }
    #btn-theme-toggle, #btn-theme-variant { padding: 8px !important; }
    #btn-theme-toggle i, #btn-theme-variant i { font-size: 1rem; }
+
+   /* Riwayat: toolbar dua kolom, aksi per item berjajar di bawah teks, daftar mengikuti scroll halaman */
+   .history-tools { display: grid !important; grid-template-columns: 1fr 1fr; width: 100%; margin-bottom: 12px; }
+   .history-tools #btn-clear-history { grid-column: 1 / -1; }
+   .history-tools .btn { width: 100%; justify-content: center; padding: 10px 8px !important; min-height: 44px; }
+   .history-container { max-height: none; padding-right: 0; }
+   .history-item { flex-wrap: wrap; }
+   .history-actions { flex-direction: row; width: 100%; justify-content: flex-end; }
 }
 
 #toast-container {

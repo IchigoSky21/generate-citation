@@ -118,12 +118,13 @@
                     </div>
 
                     <div class="form-group">
-                        <label for="input-author">Nama Penulis (Pisahkan dengan koma: John Smith, Jane Doe)</label>
+                        <label for="input-author">Nama Penulis (pisahkan dengan koma, "dan", atau titik koma)</label>
                         <input type="text" id="input-author" placeholder="Contoh: John Smith atau J. Smith, Jane Doe" required>
                         <div style="margin-top: 8px; display: flex; align-items: center; gap: 8px;">
                             <input type="checkbox" id="input-org-author" style="width: auto; margin: 0;">
                             <label for="input-org-author" style="margin: 0; color: var(--text-muted); cursor: pointer; text-transform: none;">Penulis adalah organisasi/lembaga (tidak diformat ulang)</label>
                         </div>
+                        <div class="text-muted" style="font-size: 0.78rem; margin-top: 6px;">Tips: titik koma memungkinkan format "Keluarga, Nama", mis. Smith, John; Doe, Jane.</div>
                     </div>
 
                     <div class="form-row">
@@ -144,46 +145,46 @@
 
                     <div class="optional-fields" id="fields-journal">
                         <div class="form-row">
-                            <div class="form-group" style="flex: 1;"><label>Volume</label><input type="text" id="input-volume" placeholder="Opsional"></div>
-                            <div class="form-group" style="flex: 1;"><label>Issue</label><input type="text" id="input-issue" placeholder="Opsional"></div>
-                            <div class="form-group" style="flex: 1;"><label>Halaman</label><input type="text" id="input-pages" placeholder="Opsional"></div>
+                            <div class="form-group" style="flex: 1;"><label for="input-volume">Volume</label><input type="text" id="input-volume" placeholder="Opsional"></div>
+                            <div class="form-group" style="flex: 1;"><label for="input-issue">Issue</label><input type="text" id="input-issue" placeholder="Opsional"></div>
+                            <div class="form-group" style="flex: 1;"><label for="input-pages">Halaman</label><input type="text" id="input-pages" placeholder="Opsional"></div>
                         </div>
-                        <div class="form-group"><label>URL atau DOI</label><input type="text" id="input-url" placeholder="Opsional"></div>
+                        <div class="form-group"><label for="input-url">URL atau DOI</label><input type="text" id="input-url" placeholder="Opsional"></div>
                     </div>
 
                     <div class="optional-fields hidden" id="fields-book">
                         <div class="form-row">
-                            <div class="form-group" style="flex: 2;"><label>Kota Terbit</label><input type="text" id="input-city" placeholder="Opsional"></div>
-                            <div class="form-group" style="flex: 1;"><label>Edisi</label><input type="text" id="input-edition" placeholder="Opsional"></div>
+                            <div class="form-group" style="flex: 2;"><label for="input-city">Kota Terbit</label><input type="text" id="input-city" placeholder="Opsional"></div>
+                            <div class="form-group" style="flex: 1;"><label for="input-edition">Edisi</label><input type="text" id="input-edition" placeholder="Opsional"></div>
                         </div>
                     </div>
 
                     <div class="optional-fields hidden" id="fields-conference">
                         <div class="form-row">
-                            <div class="form-group" style="flex: 2;"><label>Lokasi Konferensi</label><input type="text" id="input-conf-location" placeholder="Opsional"></div>
-                            <div class="form-group" style="flex: 1;"><label>Halaman</label><input type="text" id="input-conf-pages" placeholder="Opsional"></div>
+                            <div class="form-group" style="flex: 2;"><label for="input-conf-location">Lokasi Konferensi</label><input type="text" id="input-conf-location" placeholder="Opsional"></div>
+                            <div class="form-group" style="flex: 1;"><label for="input-conf-pages">Halaman</label><input type="text" id="input-conf-pages" placeholder="Opsional"></div>
                         </div>
-                        <div class="form-group"><label>URL atau DOI</label><input type="text" id="input-conf-url" placeholder="Opsional"></div>
+                        <div class="form-group"><label for="input-conf-url">URL atau DOI</label><input type="text" id="input-conf-url" placeholder="Opsional"></div>
                     </div>
 
                     <div class="optional-fields hidden" id="fields-website">
                         <div class="form-row">
-                            <div class="form-group" style="flex: 2;"><label>URL (Wajib)</label><input type="text" id="input-web-url" placeholder="https://..."></div>
-                            <div class="form-group" style="flex: 1;"><label>Tanggal Akses</label><input type="date" id="input-access-date"></div>
+                            <div class="form-group" style="flex: 2;"><label for="input-web-url">URL (Wajib)</label><input type="text" id="input-web-url" placeholder="https://..."></div>
+                            <div class="form-group" style="flex: 1;"><label for="input-access-date">Tanggal Akses</label><input type="date" id="input-access-date"></div>
                         </div>
                     </div>
 
                     <div class="optional-fields hidden" id="fields-thesis">
                         <div class="form-row">
                             <div class="form-group" style="flex: 1;">
-                                <label>Tingkat</label>
+                                <label for="input-thesis-type">Tingkat</label>
                                 <select id="input-thesis-type" style="width: 100%;">
                                     <option value="Skripsi">Skripsi (S1)</option>
                                     <option value="Tesis">Tesis (S2)</option>
                                     <option value="Disertasi">Disertasi (S3)</option>
                                 </select>
                             </div>
-                            <div class="form-group" style="flex: 2;"><label>URL Repository</label><input type="text" id="input-thesis-url" placeholder="Opsional"></div>
+                            <div class="form-group" style="flex: 2;"><label for="input-thesis-url">URL Repository</label><input type="text" id="input-thesis-url" placeholder="Opsional"></div>
                         </div>
                     </div>
 
@@ -208,7 +209,7 @@
             <div class="card" style="margin-top: 24px;">
                 <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
                     <h2><i class='bx bx-history text-primary'></i> Riwayat Daftar Pustaka <span id="history-count" style="color: var(--text-muted);"></span></h2>
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <div class="history-tools" style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <button id="btn-copy-all" class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;"><i class='bx bx-copy-alt'></i> Salin Semua</button>
                         <button id="btn-import-bibtex" class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;"><i class='bx bx-import'></i> Import .bib</button>
                         <button id="btn-export-bundle" class="btn btn-secondary" style="padding: 8px 12px; font-size: 0.8rem;"><i class='bx bx-package'></i> Export Bundle</button>
@@ -221,7 +222,7 @@
                     <input type="file" id="input-import-bundle" accept=".json,application/json" class="hidden" aria-hidden="true">
                 </div>
                 <div class="form-group" style="margin-bottom: 14px;">
-                    <input type="text" id="input-history-search" placeholder="Cari di riwayat (judul, penulis, tahun)..." autocomplete="off">
+                    <input type="text" id="input-history-search" aria-label="Cari di riwayat daftar pustaka" placeholder="Cari di riwayat (judul, penulis, tahun)..." autocomplete="off">
                 </div>
                 <p id="history-search-empty" class="text-muted hidden" style="text-align:center;padding:12px;">Tidak ada sitasi yang cocok dengan pencarian.</p>
                 <div id="history-list" class="history-container"></div>

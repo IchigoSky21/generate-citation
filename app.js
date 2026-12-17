@@ -48,6 +48,41 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /* ====================================================
+       PENYIMPANAN AMAN
+       localStorage bisa melempar error (mode privat, cookie diblokir,
+       kuota penuh) atau berisi data rusak. Tanpa pembungkus ini, satu
+       error saja membuat seluruh aplikasi berhenti berjalan.
+    ==================================================== */
+    const store = {
+        get(key) {
+            try { return localStorage.getItem(key); } catch { return null; }
+        },
+        set(key, value) {
+            try { localStorage.setItem(key, value); return true; } catch { return false; }
+        },
+        remove(key) {
+            try { localStorage.removeItem(key); } catch { /* abaikan */ }
+        },
+    };
+
+    function loadHistory() {
+        try {
+            const data = JSON.parse(store.get('citation_history'));
+            if (!Array.isArray(data)) return [];
+            // Buang entri yang strukturnya tidak bisa dirender
+            return data.filter(i => i && typeof i.text === 'string' && (i.type === 'IEEE' || i.type === 'APA'));
+        } catch {
+            return [];
+        }
+    }
+
+    function persistHistory() {
+        if (!store.set('citation_history', JSON.stringify(citationHistory))) {
+            toast('Riwayat tidak bisa disimpan', 'warning', 5000, 'Penyimpanan browser penuh atau diblokir. Ekspor bundle agar datamu aman.');
+        }
+    }
+
+    /* ====================================================
        DARK/LIGHT THEME TOGGLE
     ==================================================== */
     const themeToggleBtn   = document.getElementById('btn-theme-toggle');
@@ -78,7 +113,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
-        localStorage.setItem('app_theme', theme);
+        store.set('app_theme', theme);
         if (themeIcon) themeIcon.className = theme === 'dark' ? 'bx bx-sun' : 'bx bx-moon';
         applyMetaThemeColor();
     }
@@ -89,7 +124,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             document.documentElement.setAttribute('data-variant', variant);
         }
-        localStorage.setItem('app_theme_variant', variant);
+        store.set('app_theme_variant', variant);
         const info = VARIANT_INFO[variant] || VARIANT_INFO.default;
         if (themeVariantIcon) themeVariantIcon.className = info.nextIcon;
         if (themeVariantBtn) {
@@ -99,8 +134,10 @@ document.addEventListener('DOMContentLoaded', () => {
         applyMetaThemeColor();
     }
 
-    const savedTheme   = localStorage.getItem('app_theme') || 'light';
-    const savedVariant = localStorage.getItem('app_theme_variant') || 'default';
+    const prefersDark  = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const storedTheme  = store.get('app_theme');
+    const savedTheme   = (storedTheme === 'dark' || storedTheme === 'light') ? storedTheme : (prefersDark ? 'dark' : 'light');
+        const savedVariant = store.get('app_theme_variant') === 'forest' ? 'forest' : 'default';
     setThemeVariant(savedVariant);
     setTheme(savedTheme);
 
@@ -124,10 +161,35 @@ document.addEventListener('DOMContentLoaded', () => {
        STATE VARIABLES
     ==================================================== */
     let currentSourceType = 'journal';
-    let citationHistory   = JSON.parse(localStorage.getItem('citation_history')) || [];
-    let ieeeCounter       = parseInt(localStorage.getItem('ieee_counter') || '0');
+    let citationHistory   = loadHistory();
+    let ieeeCounter       = Math.max(0, parseInt(store.get('ieee_counter') || '0', 10) || 0);
     let historyFilterText = '';
     let dragSrcIdx         = null;
+
+    /* ====================================================
+       CLIPBOARD (dengan cadangan untuk browser/konteks tanpa Clipboard API)
+    ==================================================== */
+    async function copyText(text) {
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+                return true;
+            }
+        } catch { /* lanjut ke cadangan */ }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand('copy');
+            ta.remove();
+            return ok;
+        } catch {
+            return false;
+        }
+    }
 
     /* ====================================================
        TOAST NOTIFICATION SYSTEM
@@ -137,6 +199,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!container) {
             container = document.createElement('div');
             container.id = 'toast-container';
+            container.setAttribute('role', 'status');
+            container.setAttribute('aria-live', 'polite');
             document.body.appendChild(container);
         }
 
@@ -215,13 +279,17 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('conf-msg').textContent   = message;
             okBtn.textContent = confirmLabel;
 
+            let closed = false;
             function close(result) {
+                if (closed) return;
+                closed = true;
                 document.removeEventListener('keydown', keyHandler);
                 overlay.classList.remove('visible');
-                overlay.addEventListener('transitionend', () => {
+                // Fallback timer: transitionend tidak selalu terpicu (reduced motion, tab di latar belakang)
+                setTimeout(() => {
                     overlay.style.display = 'none';
                     resolve(result);
-                }, { once: true });
+                }, 220);
             }
 
             okBtn.onclick     = () => close(true);
@@ -230,7 +298,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const keyHandler = e => {
                 if (e.key === 'Escape') close(false);
-                if (e.key === 'Enter')  close(true);
+                if (e.key === 'Enter' && document.activeElement !== document.getElementById('conf-cancel')) {
+                    e.preventDefault();
+                    close(true);
+                }
             };
             document.addEventListener('keydown', keyHandler);
 
@@ -277,22 +348,110 @@ document.addEventListener('DOMContentLoaded', () => {
     /* ====================================================
        TEXT FORMATTERS
     ==================================================== */
-    const toTitleCase    = s => s.replace(/\w\S*/g, t => t.charAt(0).toUpperCase() + t.substr(1).toLowerCase());
-    const toSentenceCase = s => s ? s.charAt(0).toUpperCase() + s.substr(1).toLowerCase() : s;
+    // Kata sambung yang tetap huruf kecil di nama jurnal/penerbit (kecuali di awal)
+    const SMALL_WORDS = new Set(['of','and','the','in','on','for','to','a','an','at','by','or','dan','di','ke','untuk','dengan','pada','dari','yang','atau']);
+    // Partikel nama keluarga: "Jan van der Berg" -> Berg, J. (bukan "Berg, J. V. D.")
+    const NAME_PARTICLES = new Set(['van','von','der','den','de','di','da','du','del','della','la','le','bin','binti','ibn','al','el','st','ter','ten']);
+
+    const hasUpperInside = w => /\p{Lu}/u.test(w.slice(1));   // BERT, IEEE, iPhone, McDonald
+    const capFirst       = w => w ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+
+    // "real-time Systems" -> "Real-time Systems"; singkatan seperti IEEE dan ACM dipertahankan.
+    // Jika seluruh teks huruf besar (JURNAL TEKNOLOGI), semua kata diperlakukan biasa.
+    function toTitleCase(s) {
+        if (!s) return s;
+        const allCaps = s === s.toUpperCase() && s !== s.toLowerCase();
+        let startOfPhrase = true;   // awal teks atau setelah tanda titik dua
+        return s.split(/(\s+)/).map(tok => {
+            if (!tok.trim()) return tok;
+            const lower = tok.toLowerCase();
+            const isStart = startOfPhrase;
+            startOfPhrase = /[:?!]$/.test(tok);
+            if (!allCaps && hasUpperInside(tok)) return tok;
+            if (!isStart && SMALL_WORDS.has(lower)) return lower;
+            return capFirst(lower);
+        }).join('');
+    }
+
+    // Judul gaya kalimat: hanya huruf pertama (dan setelah ":") kapital.
+    // - Singkatan dan kata dengan huruf kapital di tengah (NLP, BERT, iPhone) dipertahankan.
+    // - Jika judul sudah gaya kalimat (huruf kapital hanya di sebagian kecil kata, mis. nama kota),
+    //   kapitalisasi aslinya dihormati. Jika judul ditulis Title Case, kata biasa diturunkan.
+    function toSentenceCase(s) {
+        if (!s) return s;
+        const words = s.split(/\s+/).filter(Boolean);
+        const candidates = words.slice(1).filter(w => w.length > 3 && /^\p{L}/u.test(w));
+        const capitalized = candidates.filter(w => /^\p{Lu}/u.test(w)).length;
+        const looksTitleCase = candidates.length > 0 && capitalized / candidates.length >= 0.5;
+        const allCaps = s === s.toUpperCase() && s !== s.toLowerCase();
+        let afterColon = true;
+        return s.split(/(\s+)/).map(tok => {
+            if (!tok.trim()) return tok;
+            let out = tok;
+            if (allCaps || looksTitleCase) {
+                if (allCaps || (!hasUpperInside(tok) && tok !== 'I')) out = tok.toLowerCase();
+            }
+            if (afterColon) out = capFirst(out);
+            afterColon = /[:?!]$/.test(tok);
+            return out;
+        }).join('');
+    }
+
+    // Tambahkan titik hanya bila belum diakhiri titik ("Santoso, B." + "." = "Santoso, B.." salah)
+    const withPeriod = s => /[.!?]$/.test(s) ? s : s + '.';
+
+    // Rentang halaman: "100-110" -> "100–110"; satu halaman memakai "p." bukan "pp."
+    const normalizePages = p => p.replace(/(\w)\s*[-\u2010-\u2013]+\s*(\w)/g, '$1\u2013$2');
+    const pagesLabel     = p => /[\u2013,]/.test(p) ? `pp. ${p}` : `p. ${p}`;
+
+    function formatInitials(givenParts) {
+        return givenParts.map(p => {
+            // Sudah berupa inisial ("J." atau "J.K."): pertahankan seluruh huruf
+            if (/^(\p{L}\.)+$/u.test(p)) return p.replace(/\./g, '. ').trim();
+            // Nama bertanda hubung: Jean-Pierre -> J.-P.
+            return p.split('-').filter(Boolean).map(x => x.charAt(0).toUpperCase() + '.').join('-');
+        }).join(' ');
+    }
+
+    function normalizeNamePart(w) {
+        // Biarkan campuran huruf besar/kecil (McDonald, O'Brien); rapikan jika semua kecil atau semua besar
+        if (w === w.toLowerCase() || w === w.toUpperCase()) {
+            return w.toLowerCase().replace(/(^|[-'\u2019])(\p{L})/gu, (m, sep, ch) => sep + ch.toUpperCase());
+        }
+        return w;
+    }
 
     function formatPersonName(fullName, style) {
-        const parts = fullName.trim().split(/\s+/);
-        if (parts.length < 2) return toTitleCase(fullName.trim());
-        const last     = toTitleCase(parts[parts.length - 1]);
-        const initials = parts.slice(0, -1).map(p => p.charAt(0).toUpperCase() + '.').join(' ');
+        const parts = fullName.trim().split(/\s+/).filter(Boolean);
+        if (!parts.length) return '';
+        if (parts.length < 2) return normalizeNamePart(parts[0]);
+        let lastStart = parts.length - 1;
+        while (lastStart > 1 && NAME_PARTICLES.has(parts[lastStart - 1].toLowerCase())) lastStart--;
+        const last = parts.slice(lastStart).map(w =>
+            (NAME_PARTICLES.has(w.toLowerCase()) && w === w.toLowerCase()) ? w : normalizeNamePart(w)
+        ).join(' ');
+        const initials = formatInitials(parts.slice(0, lastStart));
         return style === 'apa' ? `${last}, ${initials}` : `${initials} ${last}`;
     }
     const ieeeName = fullName => formatPersonName(fullName, 'ieee');
     const apaName  = fullName => formatPersonName(fullName, 'apa');
 
+    // Pemisah penulis: koma, "and", "dan", "&", atau titik koma.
+    // Jika memakai titik koma, setiap penulis boleh ditulis "Keluarga, Nama".
+    function parseAuthorList(str) {
+        if (str.includes(';')) {
+            return str.split(';').map(a => a.trim()).filter(Boolean).map(a => {
+                const m = a.match(/^([^,]+),\s*(.+)$/);
+                return m ? `${m[2]} ${m[1]}` : a;
+            });
+        }
+        return str.split(/\s*,\s*|\s+(?:and|dan|&)\s+/).map(a => a.trim()).filter(Boolean);
+    }
+
     function formatIEEEAuthors(str, isOrg) {
         if (isOrg) return str.trim();
-        const list = str.split(',').map(a => a.trim()).filter(Boolean).map(ieeeName);
+        const list = parseAuthorList(str).map(ieeeName);
+        if (list.length > 6) return `${list[0]} et al.`;
         if (list.length === 1) return list[0];
         if (list.length === 2) return `${list[0]} and ${list[1]}`;
         return list.slice(0, -1).join(', ') + ', and ' + list[list.length - 1];
@@ -300,11 +459,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function formatAPAAuthors(str, isOrg) {
         if (isOrg) return str.trim();
-        const list = str.split(',').map(a => a.trim()).filter(Boolean).map(apaName);
+        const list = parseAuthorList(str).map(apaName);
         if (list.length === 1) return list[0];
-        if (list.length === 2) return `${list[0]} & ${list[1]}`;
+        if (list.length === 2) return `${list[0]}, & ${list[1]}`;
         if (list.length <= 20) return list.slice(0, -1).join(', ') + ', & ' + list[list.length - 1];
-        return list.slice(0, 19).join(', ') + ', ... ' + list[list.length - 1];
+        return list.slice(0, 19).join(', ') + ', . . . ' + list[list.length - 1];
     }
 
     /* ====================================================
@@ -412,48 +571,70 @@ document.addEventListener('DOMContentLoaded', () => {
     /* ====================================================
        CITATION BUILDERS
     ==================================================== */
+    // "2" -> "2nd", "Second ed." -> "Second"
+    function formatEdition(ed) {
+        const e = String(ed || '').trim().replace(/\s*(ed\.?|edition|edisi)$/i, '').trim();
+        if (/^\d+$/.test(e)) {
+            const n = parseInt(e, 10), t = n % 100;
+            const suffix = (t >= 11 && t <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+            return `${n}${suffix}`;
+        }
+        return e;
+    }
+
+    const startsWithProceedings = s => /^(proc\.|proceedings)/i.test(s.trim());
+
+    function formatAccessDate(iso) {
+        const d = new Date(iso + 'T00:00:00');
+        if (isNaN(d.getTime())) return '';
+        const mon = ['Jan.','Feb.','Mar.','Apr.','May','Jun.','Jul.','Aug.','Sep.','Oct.','Nov.','Dec.'][d.getMonth()];
+        return `${d.getDate()} ${mon} ${d.getFullYear()}`;
+    }
+
     function buildIEEE(raw, num, sourceType = currentSourceType) {
-        const author = formatIEEEAuthors(raw.author, raw.isOrgAuthor);
-        const source = toTitleCase(raw.source);
+        const author = formatIEEEAuthors(raw.author || '', raw.isOrgAuthor);
+        const source = toTitleCase(raw.source || '');
+        const title  = raw.title || '';
         switch (sourceType) {
             case 'journal': {
-                let c = `[${num}] ${author}, "${toSentenceCase(raw.title)}," ${source}`;
+                let c = `[${num}] ${author}, "${toSentenceCase(title)}," ${source}`;
                 if (raw.volume) c += `, vol. ${raw.volume}`;
                 if (raw.issue)  c += `, no. ${raw.issue}`;
-                if (raw.pages)  c += `, pp. ${raw.pages}`;
+                if (raw.pages)  c += `, ${pagesLabel(normalizePages(raw.pages))}`;
                 c += `, ${raw.year}.`;
-                if (raw.url)    c += ` Available: ${raw.url}.`;
+                if (raw.url)    c += ` Available: ${raw.url}`;
                 return c;
             }
             case 'book': {
-                let c = `[${num}] ${author}, ${toTitleCase(raw.title)}`;
-                if (raw.edition) c += `, ${raw.edition} ed.`;
-                if (raw.city && source) c += `. ${raw.city}: ${source}`;
-                else if (source)        c += `. ${source}`;
+                let c = `[${num}] ${author}, ${toTitleCase(title)}`;
+                const ed = formatEdition(raw.edition);
+                c += ed ? `, ${ed} ed.` : '.';
+                if (raw.city && source) c += ` ${raw.city}: ${source}`;
+                else if (source)        c += ` ${source}`;
                 c += `, ${raw.year}.`;
                 return c;
             }
             case 'conference': {
-                let c = `[${num}] ${author}, "${toSentenceCase(raw.title)}," in Proc. ${source}`;
+                const proc = startsWithProceedings(source) ? source : `Proc. ${source}`;
+                let c = `[${num}] ${author}, "${toSentenceCase(title)}," in ${proc}`;
                 if (raw.confLocation) c += `, ${raw.confLocation}`;
                 c += `, ${raw.year}`;
-                if (raw.confPages) c += `, pp. ${raw.confPages}`;
+                if (raw.confPages) c += `, ${pagesLabel(normalizePages(raw.confPages))}`;
                 c += `.`;
-                if (raw.confUrl) c += ` Available: ${raw.confUrl}.`;
+                if (raw.confUrl) c += ` Available: ${raw.confUrl}`;
                 return c;
             }
             case 'website': {
-                let c = `[${num}] ${author}. (${raw.year}). "${toSentenceCase(raw.title)}." [Online]. Available: ${raw.webUrl}`;
-                if (raw.accessDate) {
-                    const d   = new Date(raw.accessDate + 'T00:00:00');
-                    const mon = ['Jan.','Feb.','Mar.','Apr.','May','Jun.','Jul.','Aug.','Sep.','Oct.','Nov.','Dec.'][d.getMonth()];
-                    c += ` [Accessed: ${d.getDate()} ${mon} ${d.getFullYear()}]`;
-                }
-                return c + `.`;
+                let c = `[${num}] ${author}, "${toSentenceCase(title)},"`;
+                if (source) c += ` ${source},`;
+                c += ` ${raw.year}. [Online]. Available: ${raw.webUrl}`;
+                const accessed = raw.accessDate ? formatAccessDate(raw.accessDate) : '';
+                if (accessed) c += ` [Accessed: ${accessed}]`;
+                return c;
             }
             case 'thesis': {
-                let c = `[${num}] ${author}, "${toSentenceCase(raw.title)}," ${raw.thesisType}, ${toTitleCase(raw.source)}, ${raw.year}.`;
-                if (raw.thesisUrl) c += ` Available: ${raw.thesisUrl}.`;
+                let c = `[${num}] ${author}, "${toSentenceCase(title)}," ${raw.thesisType || 'Skripsi'}, ${source}, ${raw.year}.`;
+                if (raw.thesisUrl) c += ` Available: ${raw.thesisUrl}`;
                 return c;
             }
         }
@@ -461,40 +642,45 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function buildAPA(raw, sourceType = currentSourceType) {
-        const author = formatAPAAuthors(raw.author, raw.isOrgAuthor);
-        const source = toTitleCase(raw.source);
+        const author = withPeriod(formatAPAAuthors(raw.author || '', raw.isOrgAuthor));
+        const source = toTitleCase(raw.source || '');
+        const title  = withPeriod(toSentenceCase(raw.title || ''));
         switch (sourceType) {
             case 'journal': {
-                let c = `${author}. (${raw.year}). ${toSentenceCase(raw.title)}. ${source}`;
+                let c = `${author} (${raw.year}). ${title} ${source}`;
                 if (raw.volume && raw.issue) c += `, ${raw.volume}(${raw.issue})`;
                 else if (raw.volume)         c += `, ${raw.volume}`;
-                if (raw.pages) c += `, ${raw.pages}`;
+                if (raw.pages) c += `, ${normalizePages(raw.pages)}`;
                 c += `.`;
                 if (raw.url) c += ` ${raw.url}`;
                 return c;
             }
             case 'book': {
-                let c = `${author}. (${raw.year}). ${toSentenceCase(raw.title)}`;
-                if (raw.edition) c += ` (${raw.edition} ed.)`;
+                const ed = formatEdition(raw.edition);
+                const bookTitle = toSentenceCase(raw.title || '').replace(/[.]+$/, '');
+                let c = `${author} (${raw.year}). ${bookTitle}`;
+                if (ed) c += ` (${ed} ed.)`;
                 c += `.`;
                 if (source) c += ` ${source}.`;
                 return c;
             }
             case 'conference': {
-                let c = `${author}. (${raw.year}). ${toSentenceCase(raw.title)}. In Proceedings of ${source}`;
-                if (raw.confPages) c += ` (pp. ${raw.confPages})`;
+                const proc = startsWithProceedings(source) ? source : `Proceedings of ${source}`;
+                let c = `${author} (${raw.year}). ${title} In ${proc}`;
+                if (raw.confPages) c += ` (${raw.confPages.includes('-') || raw.confPages.includes('\u2013') ? 'pp.' : 'p.'} ${normalizePages(raw.confPages)})`;
                 c += `.`;
                 if (raw.confUrl) c += ` ${raw.confUrl}`;
                 return c;
             }
             case 'website': {
-                let c = `${author}. (${raw.year}). ${toSentenceCase(raw.title)}.`;
-                if (source) c += ` ${source}.`;
+                let c = `${author} (${raw.year}). ${title}`;
+                if (source) c += ` ${withPeriod(source)}`;
                 c += ` ${raw.webUrl}`;
                 return c;
             }
             case 'thesis': {
-                let c = `${author}. (${raw.year}). ${toSentenceCase(raw.title)} [${raw.thesisType}, ${toTitleCase(raw.source)}].`;
+                const thesisTitle = toSentenceCase(raw.title || '').replace(/[.]+$/, '');
+                let c = `${author} (${raw.year}). ${thesisTitle} [${raw.thesisType || 'Skripsi'}, ${source}].`;
                 if (raw.thesisUrl) c += ` ${raw.thesisUrl}`;
                 return c;
             }
@@ -515,7 +701,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const raw = getRaw();
         if (!validate(raw)) return;
         ieeeCounter++;
-        localStorage.setItem('ieee_counter', String(ieeeCounter));
+        store.set('ieee_counter', String(ieeeCounter));
         const text = buildIEEE(raw, ieeeCounter);
         displayResult(text, 'IEEE');
         saveHistory(text, 'IEEE', raw, currentSourceType, ieeeCounter);
@@ -559,27 +745,75 @@ document.addEventListener('DOMContentLoaded', () => {
     btnDoiFetch.addEventListener('click', fetchDOI);
     doiInput.addEventListener('keydown', e => { if (e.key === 'Enter') fetchDOI(); });
 
+    // Metadata CrossRef sering memuat tag (<i>, <sub>, jats:...) dan entitas HTML
+    function cleanText(str) {
+        return String(str || '')
+            .replace(/<[^>]*>/g, '')
+            .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function workAuthors(m) {
+        const list = m.author || [];
+        const names = list.map(a => a.name ? cleanText(a.name) : [a.given, a.family].filter(Boolean).join(' ')).filter(Boolean);
+        const allOrg = list.length > 0 && list.every(a => a.name && !a.family);
+        return { text: names.join(', '), allOrg };
+    }
+
+    function workYear(m) {
+        const parts = (m.issued || m.published || m['published-print'] || m['published-online'] || {})['date-parts']?.[0]?.[0];
+        return parts || '';
+    }
+
+    function normalizeDoiUrl(url) {
+        return String(url || '').replace(/^http:\/\/(dx\.)?doi\.org\//i, 'https://doi.org/');
+    }
+
     function applyWorkToForm(m) {
-        const authors  = (m.author || []).map(a => [a.given, a.family].filter(Boolean).join(' ')).join(', ');
-        const year     = (m.published || m['published-print'] || m['published-online'] || {})['date-parts']?.[0]?.[0] || '';
-        const typeMap  = { 'journal-article':'journal','book':'book','proceedings-article':'conference','dissertation':'thesis' };
+        const { text: authors, allOrg } = workAuthors(m);
+        const typeMap  = { 'journal-article':'journal','book':'book','monograph':'book','edited-book':'book','proceedings-article':'conference','dissertation':'thesis' };
         const detected = typeMap[m.type] || 'journal';
-        const source   = detected === 'book' ? (m.publisher || (m['container-title'] || [''])[0] || '') : (m['container-title'] || [''])[0];
+        const container = cleanText((m['container-title'] || [''])[0]);
+        const source   = detected === 'book' ? cleanText(m.publisher || container)
+                       : detected === 'thesis' ? cleanText(m.institution?.[0]?.name || m.publisher || container)
+                       : container || cleanText(m.event?.name || '');
+        const url = normalizeDoiUrl(m.URL);
+
+        // Kosongkan field khusus tipe lain agar data lama tidak terbawa ke sitasi baru
+        ['input-volume','input-issue','input-pages','input-url','input-city','input-edition',
+         'input-conf-location','input-conf-pages','input-conf-url','input-thesis-url'].forEach(id => {
+            const el = document.getElementById(id); if (el) el.value = '';
+        });
 
         document.getElementById('input-author').value = authors;
-        document.getElementById('input-title').value  = (m.title || [''])[0];
-        document.getElementById('input-year').value   = year;
+        document.getElementById('input-title').value  = cleanText((m.title || [''])[0]);
+        document.getElementById('input-year').value   = workYear(m);
         document.getElementById('input-source').value = source;
+        const orgBox = document.getElementById('input-org-author');
+        if (orgBox) orgBox.checked = allOrg;
+        clearAllFieldErrors();
 
         sourceBtns.forEach(b => { b.classList.remove('active'); if (b.dataset.type === detected) b.classList.add('active'); });
         currentSourceType = detected;
         updateFormFields();
 
         const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-        setVal('input-volume', m.volume || '');
-        setVal('input-issue',  m.issue  || '');
-        setVal('input-pages',  m.page   || '');
-        setVal('input-url',    m.URL    || '');
+        if (detected === 'conference') {
+            setVal('input-conf-pages', m.page || '');
+            setVal('input-conf-url', url);
+            setVal('input-conf-location', cleanText(m.event?.location || ''));
+        } else if (detected === 'thesis') {
+            setVal('input-thesis-url', url);
+        } else if (detected === 'book') {
+            setVal('input-edition', m['edition-number'] ? String(m['edition-number']) : '');
+        } else {
+            setVal('input-volume', m.volume || '');
+            setVal('input-issue',  m.issue  || '');
+            setVal('input-pages',  m.page   || '');
+            setVal('input-url',    url);
+        }
     }
 
     async function fetchDOI() {
@@ -589,7 +823,7 @@ document.addEventListener('DOMContentLoaded', () => {
             doiInput.focus();
             return;
         }
-        val = val.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '');
+        val = val.replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '').trim();
 
         btnDoiFetch.innerHTML = '<i class=\'bx bx-loader-alt bx-spin\'></i> Memuat...';
         btnDoiFetch.disabled  = true;
@@ -603,13 +837,19 @@ document.addEventListener('DOMContentLoaded', () => {
             } finally {
                 clearTimeout(timeoutId);
             }
+            if (res.status === 404) {
+                toast('DOI tidak ditemukan', 'warning', 5000, 'Periksa lagi penulisan DOI. Contoh yang benar: 10.1109/ACCESS.2020.1234567');
+                btnDoiFetch.innerHTML = '<i class=\'bx bx-bolt-circle\'></i> Auto-Fill';
+                btnDoiFetch.disabled = false;
+                return;
+            }
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const { message: m } = await res.json();
 
             applyWorkToForm(m);
 
             btnDoiFetch.innerHTML = '<i class=\'bx bx-check\'></i> Berhasil!';
-            toast('Data DOI berhasil dimuat!', 'success', 3000, `${(m.title || [''])[0].slice(0, 60)}...`);
+            toast('Data DOI berhasil dimuat!', 'success', 3000, `${cleanText((m.title || [''])[0]).slice(0, 60)}...`);
             setTimeout(() => { btnDoiFetch.innerHTML = '<i class=\'bx bx-bolt-circle\'></i> Auto-Fill'; }, 2500);
 
         } catch (err) {
@@ -676,7 +916,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function handlePdfFile(file) {
-        if (!file || file.type !== 'application/pdf') {
+        if (!file || !(file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''))) {
             toast('File harus berformat PDF', 'warning', 3500, 'Coba seret file dengan ekstensi .pdf.');
             return;
         }
@@ -750,11 +990,11 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (state === 'results') {
             lastSearchResults = payload;
             searchResultsEl.innerHTML = payload.map((m, idx) => {
-                const title   = (m.title || ['(Tanpa judul)'])[0];
-                const authors = (m.author || []).slice(0, 3).map(a => [a.given, a.family].filter(Boolean).join(' ')).join(', ');
+                const title   = cleanText((m.title || ['(Tanpa judul)'])[0]) || '(Tanpa judul)';
+                const authors = (m.author || []).slice(0, 3).map(a => a.name ? cleanText(a.name) : [a.given, a.family].filter(Boolean).join(' ')).filter(Boolean).join(', ');
                 const authorsSuffix = (m.author || []).length > 3 ? ' et al.' : '';
-                const year    = (m.published || m['published-print'] || m['published-online'] || {})['date-parts']?.[0]?.[0] || 's.a.';
-                const journal = (m['container-title'] || [''])[0];
+                const year    = workYear(m) || 's.a.';
+                const journal = cleanText((m['container-title'] || [''])[0]);
                 const metaParts = [authors ? `${authors}${authorsSuffix}` : null, year, journal].filter(Boolean);
                 return `
                     <button type="button" class="search-result-item" role="option" data-idx="${idx}">
@@ -803,20 +1043,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function searchByTitle(query) {
         if (searchAbortController) searchAbortController.abort();
-        searchAbortController = new AbortController();
-        const timeoutId = setTimeout(() => searchAbortController.abort(), 10000);
+        const controller = new AbortController();
+        searchAbortController = controller;
+        let timedOut = false;
+        const timeoutId = setTimeout(() => { timedOut = true; controller.abort(); }, 10000);
 
         renderSearchState('loading');
 
         try {
             const items = currentSourceType === 'book'
-                ? await fetchGoogleBooks(query, searchAbortController.signal)
-                : await fetchCrossrefWorks(query, searchAbortController.signal);
+                ? await fetchGoogleBooks(query, controller.signal)
+                : await fetchCrossrefWorks(query, controller.signal);
+            if (controller !== searchAbortController) return;   // sudah digantikan pencarian yang lebih baru
             if (!items.length) renderSearchState('empty');
             else renderSearchState('results', items);
         } catch (err) {
-            if (err.name === 'AbortError') return; // dibatalkan oleh pencarian berikutnya atau timeout; diamkan
-            renderSearchState('error', 'Gagal memuat hasil. Periksa koneksi internet Anda.');
+            if (controller !== searchAbortController) return;   // dibatalkan oleh pencarian berikutnya
+            if (err.name === 'AbortError' && timedOut) {
+                renderSearchState('error', 'Waktu pencarian habis. Coba lagi beberapa saat.');
+            } else {
+                renderSearchState('error', 'Gagal memuat hasil. Periksa koneksi internet Anda.');
+            }
         } finally {
             clearTimeout(timeoutId);
         }
@@ -855,8 +1102,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!item) return;
         applyWorkToForm(item);
         hideSearchResults();
-        titleSearchInput.value = (item.title || [''])[0];
-        toast('Data sitasi berhasil dimuat!', 'success', 3000, `${(item.title || [''])[0].slice(0, 60)}...`);
+        titleSearchInput.value = cleanText((item.title || [''])[0]);
+        toast('Data sitasi berhasil dimuat!', 'success', 3000, `${cleanText((item.title || [''])[0]).slice(0, 60)}...`);
     });
 
     document.addEventListener('click', e => {
@@ -872,7 +1119,7 @@ document.addEventListener('DOMContentLoaded', () => {
     ==================================================== */
     function saveHistory(text, type, rawData, sourceType, ieeeNum) {
         citationHistory.unshift({ id: Date.now(), text, type, rawData, sourceType, ieeeNum });
-        localStorage.setItem('citation_history', JSON.stringify(citationHistory));
+        persistHistory();
         renderHistory();
         updateHistoryCount();
     }
@@ -905,7 +1152,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (!visibleEntries.length) return;
 
-        const rows = visibleEntries.map(({ item, idx }) => {
+        const rows = visibleEntries.map(({ item, idx }, pos) => {
+            const isFirst = pos === 0, isLast = pos === visibleEntries.length - 1;
             const isIEEE   = item.type === 'IEEE';
             const badgeColor = isIEEE ? 'var(--color-info)' : 'var(--color-success)';
             const numLabel = isIEEE && item.ieeeNum
@@ -921,9 +1169,11 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                         <p class="history-text" id="hist-text-${idx}">${escapeHtml(item.text)}</p>
                     </div>
-                    <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0;">
-                        <button class="btn icon-btn" onclick="copyHistory(${idx})" title="Salin"><i class='bx bx-copy'></i></button>
-                        <button class="btn icon-btn" onclick="deleteHistory(${idx})" title="Hapus" style="color:var(--color-error);border-color:var(--color-error);"><i class='bx bx-trash'></i></button>
+                    <div class="history-actions">
+                        <button class="btn icon-btn" onclick="moveHistory(${idx}, -1)" title="Naikkan" aria-label="Naikkan urutan"${isFirst ? ' disabled' : ''}><i class='bx bx-chevron-up'></i></button>
+                        <button class="btn icon-btn" onclick="moveHistory(${idx}, 1)" title="Turunkan" aria-label="Turunkan urutan"${isLast ? ' disabled' : ''}><i class='bx bx-chevron-down'></i></button>
+                        <button class="btn icon-btn" onclick="copyHistory(${idx})" title="Salin" aria-label="Salin sitasi"><i class='bx bx-copy'></i></button>
+                        <button class="btn icon-btn" onclick="deleteHistory(${idx})" title="Hapus" aria-label="Hapus sitasi" style="color:var(--color-error);border-color:var(--color-error);"><i class='bx bx-trash'></i></button>
                     </div>
                 </div>`;
         });
@@ -949,7 +1199,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
         ieeeCounter = n;
-        localStorage.setItem('ieee_counter', String(ieeeCounter));
+        store.set('ieee_counter', String(ieeeCounter));
     }
 
     function attachHistoryDragEvents() {
@@ -978,7 +1228,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const [moved] = citationHistory.splice(dragSrcIdx, 1);
                 citationHistory.splice(targetIdx, 0, moved);
                 renumberIeee();
-                localStorage.setItem('citation_history', JSON.stringify(citationHistory));
+                persistHistory();
                 dragSrcIdx = null;
                 renderHistory();
                 toast('Urutan riwayat diperbarui', 'info', 2000);
@@ -1004,9 +1254,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const parts = [];
             if (ieee.length) parts.push(ieee.map(i => i.text).join('\n\n'));
             if (apa.length)  parts.push(apa.map(i => i.text).join('\n\n'));
-            navigator.clipboard.writeText(parts.join('\n\n'))
-                .then(() => toast('Semua sitasi disalin!', 'success', 3000, `${citationHistory.length} entri disalin ke clipboard.`))
-                .catch(() => toast('Gagal menyalin', 'error', 3000, 'Browser menolak akses clipboard.'));
+            copyText(parts.join('\n\n')).then(ok => ok
+                ? toast('Semua sitasi disalin!', 'success', 3000, `${citationHistory.length} entri disalin ke clipboard.`)
+                : toast('Gagal menyalin', 'error', 3000, 'Browser menolak akses clipboard.'));
         });
     }
 
@@ -1019,11 +1269,30 @@ document.addEventListener('DOMContentLoaded', () => {
         historyCount.textContent = citationHistory.length > 0 ? `(${citationHistory.length})` : '';
     }
 
+    // Pindah satu posisi ke atas/bawah (alternatif drag untuk layar sentuh dan keyboard).
+    // Saat filter aktif, item dipindahkan melewati tetangga yang terlihat.
+    window.moveHistory = (idx, dir) => {
+        const needle  = historyFilterText.trim().toLowerCase();
+        const visible = citationHistory.map((item, i) => ({ item, i })).filter(({ item }) => matchesHistoryFilter(item, needle)).map(x => x.i);
+        const pos = visible.indexOf(idx);
+        const target = visible[pos + dir];
+        if (pos < 0 || target === undefined) return;
+        const [moved] = citationHistory.splice(idx, 1);
+        citationHistory.splice(target, 0, moved);
+        renumberIeee();
+        persistHistory();
+        renderHistory();
+        // Pertahankan fokus pada tombol yang sama agar bisa ditekan berulang
+        const btn = historyList.querySelector(`.history-item[data-idx="${target}"] .history-actions button[title="${dir < 0 ? 'Naikkan' : 'Turunkan'}"]:not([disabled])`);
+        if (btn) btn.focus({ preventScroll: true });
+    };
+
     window.copyHistory = idx => {
-        const text = document.getElementById(`hist-text-${idx}`)?.innerText;
+        const text = citationHistory[idx]?.text;
         if (!text) return;
-        navigator.clipboard.writeText(text)
-            .then(() => toast('Sitasi disalin ke clipboard!', 'success', 2500));
+        copyText(text).then(ok => ok
+            ? toast('Sitasi disalin ke clipboard!', 'success', 2500)
+            : toast('Gagal menyalin', 'error', 3000, 'Browser menolak akses clipboard.'));
     };
 
     window.deleteHistory = async idx => {
@@ -1034,7 +1303,7 @@ document.addEventListener('DOMContentLoaded', () => {
         );
         if (!ok) return;
         citationHistory.splice(idx, 1);
-        localStorage.setItem('citation_history', JSON.stringify(citationHistory));
+        persistHistory();
         renderHistory();
         updateHistoryCount();
         toast('Sitasi dihapus dari riwayat.', 'info', 2500);
@@ -1049,8 +1318,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!ok) return;
         citationHistory = [];
         ieeeCounter     = 0;
-        localStorage.removeItem('citation_history');
-        localStorage.removeItem('ieee_counter');
+        store.remove('citation_history');
+        store.remove('ieee_counter');
         renderHistory();
         updateHistoryCount();
         toast('Semua riwayat berhasil dihapus.', 'info', 3000);
@@ -1073,32 +1342,46 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         let bib = '';
+        let count = 0;
         citationHistory.forEach((item, i) => {
-            const d    = item.rawData;
-            const key  = (d.author || 'unknown').split(/[\s,]/)[0].replace(/[^a-zA-Z]/g, '') + (d.year || '0000');
-            const type = { journal:'@article', book:'@book', conference:'@inproceedings', website:'@misc', thesis:'@mastersthesis' }[item.sourceType || 'journal'] || '@misc';
-            bib += `${type}{${key}_${i + 1},\n  author = {${escapeBibtex(d.author)}},\n  title  = {${escapeBibtex(d.title)}},\n  year   = {${escapeBibtex(d.year)}},\n`;
-            if (item.sourceType === 'book') {
+            const d = item.rawData;
+            if (!d) return;
+            count++;
+            const st   = item.sourceType || 'journal';
+            const first = parseAuthorList(d.author || 'unknown')[0] || 'unknown';
+            const key  = (first.split(/\s+/).pop().normalize('NFD').replace(/[^a-zA-Z]/g, '') || 'ref') + (d.year || '0000');
+            const isPhd = st === 'thesis' && /disertasi|ph\.?d|doktor/i.test(d.thesisType || '');
+            const type = { journal:'@article', book:'@book', conference:'@inproceedings', website:'@misc', thesis: isPhd ? '@phdthesis' : '@mastersthesis' }[st] || '@misc';
+            // Penulis BibTeX dipisah dengan "and"; nama organisasi dibungkus {} agar tidak dipecah
+            const authors = d.isOrgAuthor ? `{${escapeBibtex(d.author)}}` : escapeBibtex(parseAuthorList(d.author || '').join(' and '));
+            bib += `${type}{${key}_${i + 1},\n  author = {${authors}},\n  title  = {${escapeBibtex(d.title)}},\n  year   = {${escapeBibtex(d.year)}},\n`;
+            if (st === 'book') {
                 bib += `  publisher = {${escapeBibtex(d.source)}},\n`;
-                if (d.city) bib += `  address = {${escapeBibtex(d.city)}},\n`;
-            } else if (item.sourceType === 'conference') {
+                if (d.city)    bib += `  address = {${escapeBibtex(d.city)}},\n`;
+                if (d.edition) bib += `  edition = {${escapeBibtex(formatEdition(d.edition))}},\n`;
+            } else if (st === 'conference') {
                 bib += `  booktitle = {${escapeBibtex(d.source)}},\n`;
-                if (d.confPages) bib += `  pages = {${escapeBibtex(d.confPages)}},\n`;
-            } else if (item.sourceType === 'website') {
+                if (d.confLocation) bib += `  address = {${escapeBibtex(d.confLocation)}},\n`;
+                if (d.confPages)    bib += `  pages = {${escapeBibtex(normalizePages(d.confPages))}},\n`;
+                if (d.confUrl)      bib += `  url = {${d.confUrl}},\n`;
+            } else if (st === 'website') {
                 bib += `  howpublished = {\\url{${d.webUrl || ''}}},\n`;
-            } else if (item.sourceType === 'thesis') {
+                if (d.source)     bib += `  organization = {${escapeBibtex(d.source)}},\n`;
+                if (d.accessDate) bib += `  note = {Accessed: ${escapeBibtex(d.accessDate)}},\n`;
+            } else if (st === 'thesis') {
                 bib += `  school = {${escapeBibtex(d.source)}},\n  type = {${escapeBibtex(d.thesisType || 'Skripsi')}},\n`;
+                if (d.thesisUrl) bib += `  url = {${d.thesisUrl}},\n`;
             } else {
                 bib += `  journal = {${escapeBibtex(d.source)}},\n`;
                 if (d.volume) bib += `  volume = {${escapeBibtex(d.volume)}},\n`;
                 if (d.issue)  bib += `  number = {${escapeBibtex(d.issue)}},\n`;
-                if (d.pages)  bib += `  pages  = {${escapeBibtex(d.pages)}},\n`;
+                if (d.pages)  bib += `  pages  = {${escapeBibtex(normalizePages(d.pages))}},\n`;
+                if (d.url)    bib += `  url = {${d.url}},\n`;
             }
-            if (d.url) bib += `  url = {${d.url}},\n`;
             bib += `}\n\n`;
         });
         downloadFile(bib, `references_${Date.now()}.bib`);
-        toast('File BibTeX berhasil diunduh!', 'success', 3000, `${citationHistory.length} entri referensi diekspor.`);
+        toast('File BibTeX berhasil diunduh!', 'success', 3000, `${count} entri referensi diekspor.`);
     });
 
     /* ====================================================
@@ -1214,7 +1497,7 @@ document.addEventListener('DOMContentLoaded', () => {
             confUrl: f.url || '',
             webUrl: f.url || urlFromHowpublished || '',
             accessDate: '',
-            thesisType: f.type ? toTitleCase(f.type) : 'Skripsi',
+            thesisType: f.type ? toTitleCase(f.type) : (entry.type === 'phdthesis' ? 'Disertasi' : entry.type === 'mastersthesis' ? 'Tesis' : 'Skripsi'),
             thesisUrl: f.url || '',
         };
         return { raw, sourceType };
@@ -1227,13 +1510,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!raw.author || !raw.title) { skipped++; return; }
             try {
                 ieeeCounter++;
-                localStorage.setItem('ieee_counter', String(ieeeCounter));
+                store.set('ieee_counter', String(ieeeCounter));
                 const text = buildIEEE(raw, ieeeCounter, sourceType);
                 citationHistory.unshift({ id: Date.now() + success, text, type: 'IEEE', rawData: raw, sourceType, ieeeNum: ieeeCounter });
                 success++;
             } catch { skipped++; }
         });
-        localStorage.setItem('citation_history', JSON.stringify(citationHistory));
+        persistHistory();
         renderHistory();
         updateHistoryCount();
         return { success, skipped };
@@ -1301,24 +1584,36 @@ document.addEventListener('DOMContentLoaded', () => {
             );
             if (!ok) return;
 
-            let merged = 0, renumbered = 0;
-            bundle.citationHistory.forEach(item => {
-                if (!item || !item.text || !item.rawData) return;
-                let entry = { ...item, id: Date.now() + merged };
-                if (entry.type === 'IEEE') {
-                    ieeeCounter++;
-                    localStorage.setItem('ieee_counter', String(ieeeCounter));
-                    entry.text = buildIEEE(entry.rawData, ieeeCounter, entry.sourceType);
-                    entry.ieeeNum = ieeeCounter;
-                    renumbered++;
-                }
-                citationHistory.unshift(entry);
-                merged++;
+            let merged = 0, skipped = 0;
+            // Bundle disimpan terbaru-dulu; proses dari yang terlama agar urutan dan nomor IEEE tetap kronologis
+            [...bundle.citationHistory].reverse().forEach(item => {
+                if (!item || typeof item.text !== 'string' || !item.rawData || typeof item.rawData !== 'object'
+                    || (item.type !== 'IEEE' && item.type !== 'APA')) { skipped++; return; }
+                try {
+                    const entry = {
+                        id: Date.now() + merged,
+                        text: item.text,
+                        type: item.type,
+                        rawData: item.rawData,
+                        sourceType: item.sourceType || 'journal',
+                        ieeeNum: null,
+                    };
+                    if (entry.type === 'IEEE') {
+                        entry.text = buildIEEE(entry.rawData, ieeeCounter + 1, entry.sourceType);
+                        ieeeCounter++;
+                        entry.ieeeNum = ieeeCounter;
+                    } else {
+                        entry.text = buildAPA(entry.rawData, entry.sourceType);
+                    }
+                    citationHistory.unshift(entry);
+                    merged++;
+                } catch { skipped++; }
             });
-            localStorage.setItem('citation_history', JSON.stringify(citationHistory));
+            store.set('ieee_counter', String(ieeeCounter));
+            persistHistory();
             renderHistory();
             updateHistoryCount();
-            toast('Bundle berhasil digabungkan!', 'success', 4000, `${merged} entri ditambahkan${renumbered ? `, nomor IEEE disesuaikan otomatis` : ''}.`);
+            toast('Bundle berhasil digabungkan!', 'success', 4000, `${merged} entri ditambahkan, nomor IEEE disesuaikan otomatis${skipped ? `. ${skipped} entri dilewati karena formatnya tidak valid` : ''}.`);
         } catch (err) {
             toast('Gagal membaca file bundle', 'error', 4000, 'Pastikan file JSON tidak rusak.');
         }
@@ -1339,10 +1634,14 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function downloadFile(content, filename) {
+        const url  = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
         const a    = document.createElement('a');
-        a.href     = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+        a.href     = url;
         a.download = filename;
+        document.body.appendChild(a);
         a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     /* ====================================================
@@ -1358,7 +1657,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     btnCopy.addEventListener('click', () => {
-        navigator.clipboard.writeText(outputText.innerText).then(() => {
+        copyText(outputText.innerText).then(ok => {
+            if (!ok) { toast('Gagal menyalin', 'error', 3000, 'Browser menolak akses clipboard. Blok teks lalu salin manual.'); return; }
             btnCopy.innerHTML = "<i class='bx bx-check'></i>";
             btnCopy.classList.add('success');
             setTimeout(() => {
@@ -1371,6 +1671,23 @@ document.addEventListener('DOMContentLoaded', () => {
     /* ====================================================
        INISIALISASI
     ==================================================== */
+    // Migrasi satu kali: teks sitasi lama (dibuat versi aplikasi sebelumnya) dibangun ulang dari data
+    // mentahnya agar perbaikan format (mis. titik ganda APA) ikut berlaku pada riwayat yang sudah ada.
+    function migrateHistory() {
+        if (store.get('history_format') === '2') return;
+        citationHistory.forEach(item => {
+            if (!item.rawData || typeof item.rawData !== 'object') return;
+            try {
+                item.text = item.type === 'IEEE'
+                    ? buildIEEE(item.rawData, item.ieeeNum || 1, item.sourceType || 'journal')
+                    : buildAPA(item.rawData, item.sourceType || 'journal');
+            } catch { /* biarkan teks lama */ }
+        });
+        persistHistory();
+        store.set('history_format', '2');
+    }
+
+    migrateHistory();
     renderHistory();
     updateHistoryCount();
     updateFormFields();

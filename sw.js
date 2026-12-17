@@ -1,4 +1,6 @@
-const CACHE_NAME = 'sitasi-cache-v17';
+const CACHE_NAME = 'sitasi-cache-v19';
+const RUNTIME_CACHE = 'sitasi-runtime-v1';   // aset CDN (font, ikon, pdf.js): disimpan saat pertama dimuat
+const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'unpkg.com'];
 const BASE_URL = self.registration.scope;
 
 const urlsToCache = [
@@ -20,16 +22,39 @@ self.addEventListener('install', event => {
 
 self.addEventListener('fetch', event => {
     if (event.request.method !== 'GET') return;
+    const url = new URL(event.request.url);
+
+    // Aset CDN: pakai salinan tersimpan bila ada, jika tidak ambil lalu simpan untuk pemakaian offline.
+    // API data (CrossRef, Google Books) sengaja tidak disimpan agar hasil pencarian selalu terbaru.
+    if (CDN_HOSTS.includes(url.hostname)) {
+        event.respondWith(
+            caches.open(RUNTIME_CACHE).then(cache =>
+                cache.match(event.request).then(hit => hit || fetch(event.request).then(res => {
+                    if (res && (res.ok || res.type === 'opaque')) cache.put(event.request, res.clone());
+                    return res;
+                }))
+            ).catch(() => Response.error())
+        );
+        return;
+    }
 
     event.respondWith(
         caches.match(event.request).then(response => {
             return response || fetch(event.request);
-        }).catch(() => caches.match(new URL('./index.html', BASE_URL).href))
+        }).catch(() => {
+            // Offline: hanya halaman (navigasi) yang boleh diganti index.html.
+            // Untuk skrip/gaya/font yang gagal dimuat, kembalikan error biasa agar
+            // browser tidak menerima HTML sebagai pengganti file JS atau CSS.
+            if (event.request.mode === 'navigate') {
+                return caches.match(new URL('./index.html', BASE_URL).href);
+            }
+            return Response.error();
+        })
     );
 });
 
 self.addEventListener('activate', event => {
-    const cacheWhitelist = [CACHE_NAME];
+    const cacheWhitelist = [CACHE_NAME, RUNTIME_CACHE];
     event.waitUntil(
         caches.keys().then(cacheNames => Promise.all(
             cacheNames.map(cacheName => {
